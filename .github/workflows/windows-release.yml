@@ -1,0 +1,59 @@
+# Builds the Windows app for every release tag and attaches it to the GitHub release,
+# where the app's updater finds it.
+name: Windows release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to build, for example v1.0.5
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: windows
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+
+      - name: Set the app version from the tag
+        run: |
+          $version = $env:TAG.TrimStart('v')
+          $toml = Get-Content Cargo.toml -Raw
+          # Only the package's own version (the first `version =` line), not a dependency's.
+          $toml = ([regex]'(?m)^version = ".*"$').Replace($toml, "version = `"$version`"", 1)
+          Set-Content Cargo.toml $toml -NoNewline
+          Select-String -Path Cargo.toml -Pattern '^version' | Select-Object -First 1
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: windows
+
+      - name: Test
+        run: cargo test --release
+
+      - name: Build
+        run: cargo build --release
+
+      - name: Attach to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          Copy-Item target/release/menustats.exe MenuStats-windows-x64.exe
+          gh release view $env:TAG *> $null
+          if ($LASTEXITCODE -ne 0) {
+            gh release create $env:TAG --title "MenuStats $($env:TAG.TrimStart('v'))" --notes "Windows: MenuStats-windows-x64.exe. Mac: see the zip, or install with Homebrew."
+          }
+          gh release upload $env:TAG MenuStats-windows-x64.exe --clobber
