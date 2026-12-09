@@ -1,0 +1,170 @@
+# Builds MenuStats for every release tag and attaches it to the GitHub release:
+#   - MenuStats-windows-x64.exe, which the Windows app's updater installs
+#   - MenuStats-<version>.zip, which the Homebrew cask (and so the Mac app's updater) installs
+#   - MenuStats-<version>.dmg, for installing on a Mac by hand
+# then points Casks/menustats.rb and Resources/Info.plist on main at the new version.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to build, for example v1.0.5
+        required: true
+
+permissions:
+  contents: write
+
+env:
+  TAG: ${{ inputs.tag || github.ref_name }}
+
+jobs:
+  release:
+    name: Create the release
+    runs-on: ubuntu-latest
+    steps:
+      - name: Create the release if it doesn't exist yet
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          version="${TAG#v}"
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --verify-tag \
+            --title "MenuStats $version" \
+            --notes "Mac: open MenuStats-$version.dmg, or install with Homebrew. Windows: run MenuStats-windows-x64.exe."
+
+  windows:
+    name: Windows
+    needs: release
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: windows
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+
+      - name: Set the app version from the tag
+        run: |
+          $version = $env:TAG.TrimStart('v')
+          $toml = Get-Content Cargo.toml -Raw
+          # Only the package's own version (the first `version =` line), not a dependency's.
+          $toml = ([regex]'(?m)^version = ".*"$').Replace($toml, "version = `"$version`"", 1)
+          Set-Content Cargo.toml $toml -NoNewline
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: windows
+
+      - name: Test
+        run: cargo test --release
+
+      - name: Build
+        run: cargo build --release
+
+      - name: Attach to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          Copy-Item target/release/menustats.exe MenuStats-windows-x64.exe
+          gh release upload $env:TAG MenuStats-windows-x64.exe --clobber
+
+  mac:
+    name: Mac
+    needs: release
+    runs-on: macos-latest
+    env:
+      HAS_SIGNING_CERT: ${{ secrets.MACOS_SIGNING_P12 != '' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+
+      - name: Import the signing certificate
+        # Optional. Signing every release with the same certificate keeps macOS permissions
+        # (Location, Full Disk Access, notifications) across updates. Without these secrets
+        # the app is signed ad hoc, and macOS asks for those permissions again after updating.
+        env:
+          P12: ${{ secrets.MACOS_SIGNING_P12 }}
+          P12_PASSWORD: ${{ secrets.MACOS_SIGNING_PASSWORD }}
+        if: env.HAS_SIGNING_CERT == 'true'
+        run: |
+          keychain="$RUNNER_TEMP/signing.keychain-db"
+          password="$(uuidgen)"
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 3600 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          echo "$P12" | base64 --decode > "$RUNNER_TEMP/signing.p12"
+          security import "$RUNNER_TEMP/signing.p12" -k "$keychain" -P "$P12_PASSWORD" -T /usr/bin/codesign
+          rm "$RUNNER_TEMP/signing.p12"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password" "$keychain" >/dev/null
+          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+
+      - name: Build MenuStats.app (Apple silicon and Intel)
+        run: |
+          version="${TAG#v}"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $version" Resources/Info.plist
+          /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $version" Resources/Info.plist
+          swift build -c release --arch arm64 --arch x86_64
+          bin="$(swift build -c release --arch arm64 --arch x86_64 --show-bin-path)/MenuStats"
+
+          app=build/release/MenuStats.app
+          mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+          cp "$bin" "$app/Contents/MacOS/MenuStats"
+          cp Resources/Info.plist "$app/Contents/Info.plist"
+          cp Resources/AppIcon.icns "$app/Contents/Resources/AppIcon.icns"
+
+          identity="MenuStats Local Signing"
+          if security find-identity -p codesigning | grep -q "\"$identity\""; then
+            codesign --force --sign "$identity" "$app"
+          else
+            echo "::warning::No signing certificate; signing ad hoc. macOS will ask for permissions again after this update."
+            codesign --force --sign - "$app"
+          fi
+          codesign --verify --verbose "$app"
+
+      - name: Package the zip and the dmg
+        run: |
+          version="${TAG#v}"
+          cd build/release
+          ditto -c -k --keepParent MenuStats.app "MenuStats-$version.zip"
+
+          # The dmg opens to the app next to an Applications shortcut, to drag it across.
+          mkdir dmg
+          cp -R MenuStats.app dmg/
+          ln -s /Applications dmg/Applications
+          hdiutil create -volname "MenuStats" -srcfolder dmg -ov -format UDZO "MenuStats-$version.dmg"
+          shasum -a 256 "MenuStats-$version.zip" "MenuStats-$version.dmg"
+
+      - name: Attach to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          version="${TAG#v}"
+          gh release upload "$TAG" "build/release/MenuStats-$version.zip" "build/release/MenuStats-$version.dmg" --clobber
+
+      - name: Point the Homebrew cask and Info.plist on main at this version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="${TAG#v}"
+          sha="$(shasum -a 256 "build/release/MenuStats-$version.zip" | cut -d' ' -f1)"
+          git fetch origin main
+          git checkout -B main origin/main
+          sed -i '' -e "s/^  version \".*\"/  version \"$version\"/" -e "s/^  sha256 \".*\"/  sha256 \"$sha\"/" Casks/menustats.rb
+          /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $version" Resources/Info.plist
+          /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $version" Resources/Info.plist
+          if git diff --quiet; then
+            echo "Cask already points at $version"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -am "Release $version: update the Homebrew cask"
+          git push origin main
