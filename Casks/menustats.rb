@@ -2,7 +2,7 @@ cask "menustats" do
   version "1.0.5"
   sha256 "828ec55fc464fd5f3e887822e5214e78dbed472e836c0f0411d319bca4e077a5"
 
-  url "https://github.com/stephanevdb/menustats/releases/download/v#{version}/MenuStats-#{version}.zip"
+  url "https://github.com/stephanevdb/menustats/releases/download/v#{version}/MenuStats-#{version}-mac.zip"
   name "MenuStats"
   desc "Compact system stats in the menu bar"
   homepage "https://github.com/stephanevdb/menustats"

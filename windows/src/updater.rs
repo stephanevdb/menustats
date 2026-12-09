@@ -91,6 +91,12 @@ pub fn check(shared: Arc<Shared>, install: bool) {
         let result = latest_release();
         *shared.update_checked.lock().unwrap() = Some(Instant::now());
         match result {
+            // Already installed this version once and it still isn't running: the download
+            // reports an older version, so installing it again would restart forever.
+            Ok(Some(release)) if install && shared.prefs().update_attempted.as_deref() == Some(release.version.as_str()) => {
+                crate::log(&format!("not reinstalling {}: the last install of it didn't take", release.version));
+                *shared.update.lock().unwrap() = State::Failed(format!("updating to {} didn't take effect", release.version));
+            }
             Ok(Some(release)) if install => self::install(shared.clone(), release),
             Ok(Some(release)) => *shared.update.lock().unwrap() = State::Available(release),
             Ok(None) => *shared.update.lock().unwrap() = State::UpToDate,
@@ -110,6 +116,12 @@ pub fn install(shared: Arc<Shared>, release: Release) {
     match download_and_swap(&release) {
         Ok(()) => {
             crate::log(&format!("updated to {}", release.version));
+            // Remembered so a build that doesn't report the new version isn't installed again.
+            {
+                let mut prefs = shared.prefs.lock().unwrap();
+                prefs.update_attempted = Some(release.version.clone());
+                prefs.save();
+            }
             if let Ok(exe) = std::env::current_exe() {
                 let _ = Command::new(exe).arg("--updated").spawn();
             }
@@ -176,6 +188,14 @@ pub fn clean_up() {
 
 /// Checks shortly after launch and then every 6 hours, while automatic checks are on.
 pub fn start(shared: Arc<Shared>) {
+    // An update that did take effect no longer needs remembering.
+    {
+        let mut prefs = shared.prefs.lock().unwrap();
+        if prefs.update_attempted.as_deref().is_some_and(|v| !newer(v, current_version())) {
+            prefs.update_attempted = None;
+            prefs.save();
+        }
+    }
     std::thread::spawn(move || {
         std::thread::sleep(Duration::from_secs(15));
         loop {
