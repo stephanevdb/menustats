@@ -1,6 +1,15 @@
+// Embeds the Windows resources: the app icon (Explorer, Start, Task Manager), version info
+// (taken from Cargo.toml, which the release workflow sets from the tag) and the manifest.
 fn main() {
-    let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("menustats.manifest");
-    println!("cargo:rerun-if-changed={}", manifest.display());
-    println!("cargo:rustc-link-arg-bins=/MANIFEST:EMBED");
-    println!("cargo:rustc-link-arg-bins=/MANIFESTINPUT:{}", manifest.display());
+    println!("cargo:rerun-if-changed=menustats.manifest");
+    println!("cargo:rerun-if-changed=assets/menustats.ico");
+    let mut resources = winresource::WindowsResource::new();
+    resources
+        .set_icon("assets/menustats.ico")
+        .set_manifest_file("menustats.manifest")
+        .set("FileDescription", "MenuStats")
+        .set("ProductName", "MenuStats")
+        .set("OriginalFilename", "MenuStats.exe")
+        .set("LegalCopyright", "MIT License");
+    resources.compile().expect("embed the icon, version info and manifest");
 }
