@@ -1,6 +1,6 @@
 cask "menustats" do
-  version "1.0.6"
-  sha256 "a491bfebbd715deab73cb096b429d6f61a9b1e970d5f92a8c893073a0545cc42"
+  version "1.0.7"
+  sha256 "78c9950a81c310cd12b2f94381937d4828541c97dac7742c8af85a63a9cceacb"
 
   url "https://github.com/stephanevdb/menustats/releases/download/v#{version}/MenuStats-#{version}-mac.zip"
   name "MenuStats"
