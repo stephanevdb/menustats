@@ -1,8 +1,8 @@
 # Builds MenuStats for every release tag and attaches it to the GitHub release:
 #   - MenuStats-windows-x64.exe, which the Windows app's updater installs
-#   - MenuStats-<version>.zip, which the Homebrew cask (and so the Mac app's updater) installs
-#   - MenuStats-<version>.dmg, for installing on a Mac by hand
-# then points Casks/menustats.rb and Resources/Info.plist on main at the new version.
+#   - MenuStats-<version>-mac.zip, which the Homebrew cask (and so the Mac app's updater) installs
+#   - MenuStats-<version>-mac.dmg, for installing on a Mac by hand
+# then points Casks/menustats.rb, Resources/Info.plist and windows/Cargo.toml on main at the new version.
 name: Release
 
 on:
@@ -33,7 +33,7 @@ jobs:
           version="${TAG#v}"
           gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --verify-tag \
             --title "MenuStats $version" \
-            --notes "Mac: open MenuStats-$version.dmg, or install with Homebrew. Windows: run MenuStats-windows-x64.exe."
+            --notes "Mac: open MenuStats-$version-mac.dmg, or install with Homebrew. Windows: run MenuStats-windows-x64.exe."
 
   windows:
     name: Windows
@@ -53,8 +53,14 @@ jobs:
           $version = $env:TAG.TrimStart('v')
           $toml = Get-Content Cargo.toml -Raw
           # Only the package's own version (the first `version =` line), not a dependency's.
-          $toml = ([regex]'(?m)^version = ".*"$').Replace($toml, "version = `"$version`"", 1)
+          # No `$` anchor: with Windows line endings it would sit after a `\r` and never match.
+          $toml = ([regex]'(?m)^version = "[^"]*"').Replace($toml, "version = `"$version`"", 1)
           Set-Content Cargo.toml $toml -NoNewline
+          # A build that still reports the old version would offer itself as an update forever.
+          if (-not (Select-String -Path Cargo.toml -Pattern "^version = `"$([regex]::Escape($version))`"" -Quiet)) {
+            Write-Error "Cargo.toml version was not set to $version"
+            exit 1
+          }
 
       - uses: Swatinem/rust-cache@v2
         with:
@@ -132,14 +138,14 @@ jobs:
         run: |
           version="${TAG#v}"
           cd build/release
-          ditto -c -k --keepParent MenuStats.app "MenuStats-$version.zip"
+          ditto -c -k --keepParent MenuStats.app "MenuStats-$version-mac.zip"
 
           # The dmg opens to the app next to an Applications shortcut, to drag it across.
           mkdir dmg
           cp -R MenuStats.app dmg/
           ln -s /Applications dmg/Applications
-          hdiutil create -volname "MenuStats" -srcfolder dmg -ov -format UDZO "MenuStats-$version.dmg"
-          shasum -a 256 "MenuStats-$version.zip" "MenuStats-$version.dmg"
+          hdiutil create -volname "MenuStats" -srcfolder dmg -ov -format UDZO "MenuStats-$version-mac.dmg"
+          shasum -a 256 "MenuStats-$version-mac.zip" "MenuStats-$version-mac.dmg"
 
       - name: Attach to the release
         env:
@@ -147,24 +153,28 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           version="${TAG#v}"
-          gh release upload "$TAG" "build/release/MenuStats-$version.zip" "build/release/MenuStats-$version.dmg" --clobber
+          gh release upload "$TAG" "build/release/MenuStats-$version-mac.zip" "build/release/MenuStats-$version-mac.dmg" --clobber
 
-      - name: Point the Homebrew cask and Info.plist on main at this version
+      - name: Point the Homebrew cask and the app versions on main at this version
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           version="${TAG#v}"
-          sha="$(shasum -a 256 "build/release/MenuStats-$version.zip" | cut -d' ' -f1)"
+          sha="$(shasum -a 256 "build/release/MenuStats-$version-mac.zip" | cut -d' ' -f1)"
           git fetch origin main
           git checkout -B main origin/main
           sed -i '' -e "s/^  version \".*\"/  version \"$version\"/" -e "s/^  sha256 \".*\"/  sha256 \"$sha\"/" Casks/menustats.rb
           /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $version" Resources/Info.plist
           /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $version" Resources/Info.plist
+          # Local Windows builds should report the released version too: the package's own
+          # version line in Cargo.toml (the first one) and its entry in Cargo.lock.
+          perl -0pi -e 's/^version = "[^"]*"/version = "'"$version"'"/m' windows/Cargo.toml
+          perl -0pi -e 's/(name = "menustats"\r?\nversion = )"[^"]*"/$1"'"$version"'"/' windows/Cargo.lock
           if git diff --quiet; then
-            echo "Cask already points at $version"
+            echo "main already points at $version"
             exit 0
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git commit -am "Release $version: update the Homebrew cask"
+          git commit -am "Release $version: update the Homebrew cask and app versions"
           git push origin main

@@ -22,7 +22,7 @@ brew install --cask menustats
 
 MenuStats is self-signed rather than notarized by Apple; the Homebrew cask clears the download quarantine so it opens normally.
 
-Or download `MenuStats-<version>.dmg` from the [latest release](https://github.com/stephanevdb/menustats/releases/latest) and drag MenuStats to Applications. Because it isn't notarized, the first time you open it, right-click it and choose Open (or run `xattr -dr com.apple.quarantine /Applications/MenuStats.app`).
+Or download `MenuStats-<version>-mac.dmg` from the [latest release](https://github.com/stephanevdb/menustats/releases/latest) and drag MenuStats to Applications. Because it isn't notarized, the first time you open it, right-click it and choose Open (or run `xattr -dr com.apple.quarantine /Applications/MenuStats.app`).
 
 ## Build from source
 
@@ -36,7 +36,7 @@ Needs Xcode 16 or later.
 
 Push a `v*` tag, for example `git tag v1.0.6 && git push origin v1.0.6`. The [Release](.github/workflows/release.yml) workflow creates the GitHub release and attaches:
 
-- `MenuStats-<version>.zip` and `MenuStats-<version>.dmg`: the universal Mac app (Apple silicon and Intel)
+- `MenuStats-<version>-mac.zip` and `MenuStats-<version>-mac.dmg`: the universal Mac app (Apple silicon and Intel)
 - `MenuStats-windows-x64.exe`: the Windows app
 
 It then points `Casks/menustats.rb` and `Resources/Info.plist` on `main` at the new version, so Homebrew and both apps' updaters pick it up.

@@ -27,7 +27,7 @@ else
   codesign --force --sign - "$APP"
 fi
 
-ZIP="build/release/MenuStats-$VERSION.zip"
+ZIP="build/release/MenuStats-$VERSION-mac.zip"
 ditto -c -k --keepParent "$APP" "$ZIP"
 SHA="$(shasum -a 256 "$ZIP" | cut -d' ' -f1)"
 # Point the Homebrew cask at this version.

@@ -65,6 +65,8 @@ pub struct Prefs {
     pub show_on_taskbar: bool,
     pub check_updates: bool,
     pub install_updates: bool,
+    /// The last version the updater installed, until that version is the one running.
+    pub update_attempted: Option<String>,
     pub fahrenheit: bool,
     pub network_in_bytes: bool,
     pub alerts: bool,
@@ -90,6 +92,7 @@ impl Default for Prefs {
             show_on_taskbar: true,
             check_updates: true,
             install_updates: true,
+            update_attempted: None,
             fahrenheit: false,
             network_in_bytes: false,
             alerts: true,
