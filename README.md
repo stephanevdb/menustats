@@ -30,6 +30,26 @@ MenuStats is self-signed rather than notarized by Apple; the Homebrew cask clear
 
 Needs Xcode 16 or later. `./release.sh <version>` builds a universal zip for a GitHub release and updates `Casks/menustats.rb`.
 
+## Windows
+
+A Windows version lives in [`windows/`](windows). It draws the same Classic, Pills or Rings label (with the network column) directly on the taskbar, next to the clock, and opens the same panel when you click it: Overview, Processes, Cleanup and Settings.
+
+Windows equivalents replace the Mac-only parts: Recycle Bin, temp files and browser caches in Cleanup; Windows' own memory counters (apps, kernel, modified, cached, committed); per-app GPU use instead of energy. There's no Neural Engine card, and temperatures appear only when Windows exposes them.
+
+Build it with Rust and the Visual Studio C++ build tools:
+
+```powershell
+cd windows
+cargo build --release
+.\target\release\menustats.exe
+```
+
+MenuStats installs itself to `%LOCALAPPDATA%\Programs\MenuStats` the first time it runs. Right-click the taskbar label or its tray icon to hide the label, turn start at sign-in on or off, or quit.
+
+It updates itself from GitHub releases: it checks every 6 hours and, when a newer release has a Windows build, downloads it, checks its SHA-256 digest and restarts into it. Settings › Updates turns this off or switches to asking first.
+
+To release, push a `v*` tag (the same tags as the Mac app). The [Windows release](.github/workflows/windows-release.yml) workflow builds `MenuStats-windows-x64.exe` and attaches it to that release, creating the release if it doesn't exist yet.
+
 ## License
 
 MIT
