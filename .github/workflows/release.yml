@@ -44,7 +44,7 @@ jobs:
         shell: pwsh
         working-directory: windows
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           ref: ${{ env.TAG }}
 
@@ -87,7 +87,7 @@ jobs:
     env:
       HAS_SIGNING_CERT: ${{ secrets.MACOS_SIGNING_P12 != '' }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           ref: ${{ env.TAG }}
 
