@@ -1,6 +1,6 @@
 [package]
 name = "menustats"
-version = "1.0.5"
+version = "1.0.6"
 edition = "2021"
 description = "Compact system stats on the Windows taskbar, with a detailed panel when you click them."
 license = "MIT"
